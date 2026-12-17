@@ -7,6 +7,7 @@
 --   set_hidden(item, hidden) -> true | false
 --   is_valid(item)           -> true | false
 --   take_errors()            -> { 名称 = 错误 }（可选）
+--   save_hidden_state()      -> 记下当前隐藏状态（可选）
 
 local logic = require("gem_logic")
 
@@ -48,9 +49,14 @@ function Controller:_unhide_all()
     return n
 end
 
+function Controller:_save_state()
+    if self.adapter.save_hidden_state then pcall(self.adapter.save_hidden_state) end
+end
+
 function Controller:apply_filters(entries, filters)
     local shown = self:_unhide_all()
     if next(filters or {}) == nil then
+        self:_save_state()
         self.log("Filters cleared, %d ores shown", shown)
         return #entries, 0
     end
@@ -58,6 +64,7 @@ function Controller:apply_filters(entries, filters)
     for _, e in ipairs(miss) do
         if self.adapter.set_hidden(e.item, true) then self.hidden[#self.hidden + 1] = e.item end
     end
+    self:_save_state()
     self.log("Filter applied: %d shown, %d hidden", #hit, #self.hidden)
     return #hit, #self.hidden
 end

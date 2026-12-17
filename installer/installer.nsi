@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 RequestExecutionLevel admin
 
-!define VERSION "1.0"
+!define VERSION "1.1"
 !define NAME "地渊珠宝匠 仓库筛选模组 GemSorter"
 !define EXE_REL "GCMC\Binaries\Win64\GCMC-Win64-Shipping.exe"
 !define WIN64_REL "GCMC\Binaries\Win64"
@@ -34,7 +34,7 @@ BrandingText "GemSorter v${VERSION}"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckGameDir
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "安装完成。仓库 → 齿轮 → 「筛选」栏。"
+!define MUI_FINISHPAGE_TEXT "安装完成。仓库 → 齿轮 → 「筛选」窗口。"
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -195,10 +195,13 @@ Section "Install"
   ; 本模组：先清掉旧脚本，再写入
   DetailPrint "安装 GemSorter v${VERSION}…"
   RMDir /r "$W\ue4ss\Mods\GemSorter\Scripts"
+  RMDir /r "$W\ue4ss\Mods\GemSorter\icons"
   SetOutPath "$W\ue4ss\Mods\GemSorter"
   File "${PAYLOAD}\mod\enabled.txt"
   SetOutPath "$W\ue4ss\Mods\GemSorter\Scripts"
   File "${PAYLOAD}\mod\Scripts\*.lua"
+  SetOutPath "$W\ue4ss\Mods\GemSorter\icons"
+  File "${PAYLOAD}\mod\icons\*.png"
 
   ; 记录是否由本安装器部署了 UE4SS（卸载时询问是否一并删除）
   ${If} $R9 == "1"
@@ -228,6 +231,8 @@ Section "Uninstall"
   ${EndIf}
 
   RMDir /r "$INSTDIR\Scripts"
+  RMDir /r "$INSTDIR\icons"
+  Delete "$INSTDIR\hidden_state.txt"
   Delete "$INSTDIR\enabled.txt"
   Delete "$INSTDIR\ue4ss_installed_by_gemsorter.txt"
   Delete "$INSTDIR\uninstall.exe"

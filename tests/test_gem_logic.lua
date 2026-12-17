@@ -19,6 +19,7 @@ check("call 出错为 nil", logic.read_attributes({}, callCfg, reader, nil, func
 local m = logic.match_condition
 check("min/max", m(0.05, { min = 0, max = 0.1 }) and not m(0.2, { max = 0.1 }))
 check("minExclusive", not m(0, { min = 0, minExclusive = true }) and m(0.01, { min = 0, minExclusive = true }))
+check("maxExclusive", m(0.004, { max = 0.005, maxExclusive = true }) and not m(0.005, { max = 0.005, maxExclusive = true }))
 check("is", m("红", { is = { "红" } }) and not m("蓝", { is = { "红" } }))
 check("读不到不命中", not m(nil, { max = 1 }))
 check("unknownOnly", m(nil, { unknownOnly = true }) and not m(0, { unknownOnly = true }))

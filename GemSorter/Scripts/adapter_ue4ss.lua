@@ -1,6 +1,7 @@
 local function new(config)
     local A = {}
     A.log = function() end
+    local VIS_VISIBLE, VIS_COLLAPSED = 0, 1
     A._info_cache, A._mineral_cache = {}, {}
 
     function A.is_valid(obj)
@@ -134,7 +135,7 @@ local function new(config)
         local out = {}
         bp:GetArrangeInfo(obj, out)
         local info = out.Info or out
-        r = { MineralTypeRank = A.normalize(info.MineralTypeRank) }
+        r = { MineralTypeRank = A.normalize(info.MineralTypeRank), Quality = A.normalize(info.Quality) }
         A._info_cache[key] = r
         return r
     end
@@ -287,6 +288,12 @@ local function new(config)
 
     A.custom["@category"] = function(obj) return A.category_of(obj) end
     A.custom["@activation"] = function(obj) return activation_ratio(obj) end
+    -- 品质等级 1~6，0 为无品质
+    A.custom["@quality"] = function(obj)
+        local q = arrange_info(obj).Quality
+        if type(q) ~= "number" or q <= 0 then return nil end
+        return q
+    end
     A.custom["@mineral"] = function(obj, def)
         local d = A.mineral_data(obj)
         if def.pick == "color" then
@@ -323,12 +330,17 @@ local function new(config)
         return list, root
     end
 
+    local function object_path(obj)
+        local n = full_name(obj)
+        return n and n:match("^%S+%s+(.+)$") or n
+    end
+
     local function hide_actor(actor, hidden)
         local key = actor:GetFullName()
         if hidden then
             if saved_vis[key] then return true end
             local comps, root = scene_components(actor)
-            local saved = {}
+            local saved = { actor = actor }
             for _, c in ipairs(comps) do
                 local okV, vis = pcall(function() return c:IsVisible() end)
                 saved[#saved + 1] = { c = c, v = okV and vis or false }
@@ -365,7 +377,120 @@ local function new(config)
         return ok
     end
 
-    local VIS_VISIBLE, VIS_COLLAPSED = 0, 1
+    function A.is_hidden(actor)
+        local n = full_name(actor)
+        return n ~= nil and saved_vis[n] ~= nil
+    end
+
+    -- 隐藏状态存档，重载后还原
+    local STATE_FILE = "ue4ss/Mods/GemSorter/hidden_state.txt"
+
+    function A.save_hidden_state()
+        local lines = {}
+        for _, saved in pairs(saved_vis) do
+            local ap = object_path(saved.actor)
+            if ap then
+                lines[#lines + 1] = "A " .. (saved.collision == false and "0" or "1") .. " " .. ap
+                for _, rec in ipairs(saved) do
+                    if not rec.v then
+                        local cp = object_path(rec.c)
+                        if cp then lines[#lines + 1] = "C " .. cp end
+                    end
+                end
+            end
+        end
+        local f = io.open(STATE_FILE, "w")
+        if not f then return end
+        f:write(table.concat(lines, "\n"))
+        f:close()
+    end
+
+    function A.restore_hidden_state()
+        local f = io.open(STATE_FILE, "r")
+        if not f then return 0 end
+        local text = f:read("a") or ""
+        f:close()
+        local n, actor = 0, nil
+        for line in text:gmatch("[^\n]+") do
+            local kind, rest = line:match("^(%u) (.+)$")
+            if kind == "A" then
+                local coll, path = rest:match("^(%d) (.+)$")
+                actor = StaticFindObject(path)
+                local okH, isHidden = pcall(function() return actor.bHidden end)
+                if A.is_valid(actor) and okH and isHidden == true then
+                    n = n + 1
+                    pcall(function() actor:K2_GetRootComponent():SetVisibility(true, true) end)
+                    pcall(function() actor:SetActorHiddenInGame(false) end)
+                    if coll == "1" then pcall(function() actor:SetActorEnableCollision(true) end) end
+                else
+                    actor = nil
+                end
+            elseif kind == "C" and actor then
+                local c = StaticFindObject(rest)
+                if A.is_valid(c) then pcall(function() c:SetVisibility(false, false) end) end
+            end
+        end
+        saved_vis = {}
+        A.save_hidden_state()
+        return n
+    end
+
+    -- 沿类继承链找函数路径
+    local function function_path(obj, name)
+        local okC, c = pcall(function() return obj:GetClass() end)
+        while okC and A.is_valid(c) do
+            local found
+            pcall(function()
+                c:ForEachFunction(function(fn)
+                    if not found and fn:GetFName():ToString() == name then found = object_path(fn) end
+                end)
+            end)
+            if found then return found end
+            okC, c = pcall(function() return c:GetSuperStruct() end)
+        end
+        return nil
+    end
+
+    -- 隐藏的石头不弹信息栏、不描边
+    function A.guard_hidden_hover()
+        if A._hover_guarded then return true end
+        local pawn = first_instance("BP_OreStorage_C")
+        local ore = first_instance("BP_VoxelWorldCtl_C")
+        if not (pawn and ore) then return false end
+        local showPath = function_path(pawn, "ShowHoverInfo")
+        local outlinePath = function_path(ore, "SetOutlineEnabled")
+        if not (showPath and outlinePath) then
+            if not A._hover_warned then A._hover_warned = true A.log("Hover functions not found") end
+            return false
+        end
+        local function forget_hidden_target(p)
+            local okC, o = pcall(function() return p.CastingVoxelWorldCtl end)
+            if okC and A.is_hidden(o) then
+                pcall(function() p:DestroyHoverInform() end)
+                pcall(function() o:SetOutlineEnabled(false) end)
+                pcall(function() p.CastingVoxelWorldCtl = nil end)
+            end
+        end
+        local ok1 = pcall(RegisterHook, showPath, function() end, function(ctx)
+            forget_hidden_target(ctx:get())
+        end)
+        local pressPath = function_path(pawn, "RefreshHoverOnPress")
+        if pressPath then
+            pcall(RegisterHook, pressPath, function() end, function(ctx)
+                forget_hidden_target(ctx:get())
+            end)
+        end
+        local ok2 = pcall(RegisterHook, outlinePath, function() end, function(ctx, enabled)
+            local okE, on = pcall(function() return enabled:get() end)
+            if okE and on == true then
+                local o = ctx:get()
+                if A.is_hidden(o) then pcall(function() o:SetOutlineEnabled(false) end) end
+            end
+        end)
+        A._hover_guarded = ok1 and ok2
+        if not A._hover_guarded then A.log("Could not hook hover info") end
+        return A._hover_guarded
+    end
 
     local function child(w, i)
         local ok, c = pcall(function() return w:GetChildAt(i) end)
@@ -446,6 +571,36 @@ local function new(config)
         pcall(function() btn.ScaleBox_TextBelowIcon:SetVisibility(VIS_COLLAPSED) end)
     end
 
+    -- 从 icons/ 导入按钮图标
+    local icon_cache = {}
+    local function load_icon(file)
+        if icon_cache[file] then return icon_cache[file] end
+        local sys = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+        local render = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+        local world = FindFirstOf("PlayerController")
+        local ok, tex = pcall(function()
+            local path = sys:ConvertToAbsolutePath(sys:GetProjectDirectory():ToString()
+                .. "Binaries/Win64/ue4ss/Mods/GemSorter/icons/" .. file)
+            return render:ImportFileAsTexture2D(world, path)
+        end)
+        if ok and A.is_valid(tex) then icon_cache[file] = tex return tex end
+        A.log("Could not load icon %s: %s", file, tostring(tex))
+        return nil
+    end
+
+    function A.set_button_icon(btn, file)
+        local tex = load_icon(file)
+        if not tex then return false end
+        pcall(function() btn.Texture = tex end)
+        pcall(function() btn.EnableIcon = true end)
+        pcall(function() btn.Text = FText("") end)
+        pcall(function() btn.Text_WithIcon = FText("") end)
+        pcall(function() btn.WBP_GCMCText_1:SetVisibility(VIS_COLLAPSED) end)
+        pcall(function() btn:Refresh_1() end)
+        pcall(function() btn.Icon:SetBrushFromTexture(tex, false) end)
+        return true
+    end
+
     local BUTTON_CLICK = "/Game/AGCMC/UIMisc/WBPs/WBP_GCMCButton.WBP_GCMCButton_C:BndEvt__WBP_Button_Button_K2Node_ComponentBoundEvent_0_OnButtonClickedEvent__DelegateSignature"
     local click_handlers = {}
     local click_hooked = false
@@ -488,7 +643,43 @@ local function new(config)
         return true
     end
 
-    function A.build_filter_panel(title, buttons, onClick)
+    -- 删除重载前留下的面板
+    function A.remove_stale_panels(row, nWin, title)
+        local okN, count = pcall(function() return row:GetChildrenCount() end)
+        if not okN then return end
+        local nWinName = full_name(nWin)
+        for i = count - 1, 0, -1 do
+            local c = child(row, i)
+            if A.is_valid(c) and full_name(c) ~= nWinName then
+                local okT, text = pcall(function()
+                    local vbox = child(child(c.NamedSlot, 0), 0)
+                    return child(vbox, 0).Text:ToString()
+                end)
+                if okT and text == title then
+                    local prev = i > 0 and child(row, i - 1) or nil
+                    pcall(function() c:RemoveFromParent() end)
+                    if prev and (full_name(prev) or ""):find("^Spacer ") then
+                        pcall(function() prev:RemoveFromParent() end)
+                    end
+                end
+            end
+        end
+    end
+
+    -- 删除重载前留下的弹出列表
+    local function is_popup(w)
+        local okB, inner = pcall(function() return child(child(w.NamedSlot, 0), 0) end)
+        return okB and (full_name(inner) or ""):find("^HorizontalBox ") ~= nil
+    end
+
+    local function remove_stale_popups(winClass)
+        local short = (full_name(winClass) or ""):match("%.([^%.]+)$")
+        for _, w in ipairs(short and FindAllOf(short) or {}) do
+            if is_instance(w) and is_popup(w) then pcall(function() w:RemoveFromParent() end) end
+        end
+    end
+
+    function A.build_filter_panel(title, buttons, onClick, clearText, onClear)
         local storageW = A.storage_widget()
         if not A.is_valid(storageW) then return nil, "storage screen not open" end
         local tree = storageW.WidgetTree
@@ -505,6 +696,8 @@ local function new(config)
         local nBtn = nBtnBox and child(nBtnBox, 0)
         if not (nTitle and nLine and nBtn) then return nil, "native window layout changed" end
 
+        A.remove_stale_panels(row, nWin, title)
+        remove_stale_popups(nWin:GetClass())
         local idx = row:GetChildIndex(nWin)
         local nSpacer = idx and idx > 0 and child(row, idx - 1) or nil
         if nSpacer then
@@ -543,48 +736,99 @@ local function new(config)
         lineBox:AddChild(line)
         copy_slot(nLine, line)
 
-        local btnRow = construct("HorizontalBox", tree)
-        vbox:AddChild(btnRow)
-        copy_slot(nBtnRow, btnRow)
+        local function set_padding(w, l, t, r, b)
+            pcall(function() w.Slot:SetPadding({ Left = l, Top = t, Right = r, Bottom = b }) end)
+        end
 
-        local panel = { window = win, buttons = {}, owner = storageW }
-        for _, b in ipairs(buttons) do
+        local function make_button(parentBox, text, width, height, onClickFn)
             local box = construct("SizeBox", tree)
-            copy_sizebox(nBtnBox, box, config.ui.buttonWidth)
+            if width then
+                pcall(function() box:SetWidthOverride(width) box:SetHeightOverride(height) end)
+            else
+                copy_sizebox(nBtnBox, box)
+            end
             local btn = create_widget(storageW, nBtn:GetClass())
             copy_fields(nBtn, btn, BUTTON_FIELDS)
             box:AddChild(btn)
-            copy_slot(nBtn, btn)
-            btnRow:AddChild(box)
-            copy_slot(nBtnBox, box)
-            A.set_button_text(btn, b.text)
+            parentBox:AddChild(box)
+            A.set_button_text(btn, text)
+            on_button_click(btn, onClickFn)
+            return box, btn
+        end
+
+        local btnRow = construct("HorizontalBox", tree)
+        vbox:AddChild(btnRow)
+        copy_slot(nBtnRow, btnRow)
+        local panel = { window = win, buttons = {}, owner = storageW, title = titleW, titleText = title }
+        local mainBox, mainBtn = make_button(btnRow, title, nil, nil, function() A.toggle_popup() end)
+        copy_slot(nBtnBox, mainBox)
+        if config.ui.mainIcon then A.set_button_icon(mainBtn, config.ui.mainIcon) end
+        panel.mainButton = mainBtn
+        if onClear then
+            local clearBox, clearBtn = make_button(btnRow, clearText or "", nil, nil, onClear)
+            copy_slot(nBtnBox, clearBox)
+            if config.ui.clearIcon then A.set_button_icon(clearBtn, config.ui.clearIcon) end
+            panel.clearButton = clearBtn
+        end
+
+        -- 弹出列表挂在窗口底部的零尺寸锚点上
+        local holder = construct("SizeBox", tree)
+        pcall(function() holder:SetWidthOverride(0) holder:SetHeightOverride(0) end)
+        vbox:AddChild(holder)
+        pcall(function() holder.Slot:SetHorizontalAlignment(2) end)
+        local anchor = construct("CanvasPanel", tree)
+        holder:AddChild(anchor)
+        local popup = create_widget(storageW, nWin:GetClass())
+        copy_fields(nWin, popup, { "ShowRec", "WindowStyle", "Border Brush Color" })
+        pcall(function() popup:SetWindowStyle(nWin.WindowStyle) end)
+        pcall(function() popup:SetVisibility(VIS_COLLAPSED) end)
+        local okA, pslot = pcall(function() return anchor:AddChildToCanvas(popup) end)
+        if not (okA and A.is_valid(pslot)) then return nil, "could not attach popup" end
+        pcall(function() pslot:SetAutoSize(true) end)
+        pcall(function() pslot:SetAlignment({ X = 0.5, Y = 0 }) end)
+        pcall(function() pslot:SetPosition({ X = 0, Y = 4 }) end)
+        pcall(function() pslot:SetZOrder(100) end)
+
+        local pOverlay = construct("Overlay", tree)
+        popup.NamedSlot:AddChild(pOverlay)
+        copy_slot(nOverlay, pOverlay)
+        local body = construct("HorizontalBox", tree)
+        pOverlay:AddChild(body)
+        copy_slot(nVBox, body)
+        local catCol = construct("VerticalBox", tree)
+        body:AddChild(catCol)
+
+        local gap = config.ui.listGap
+        for _, b in ipairs(buttons) do
             local key = b.key
-            on_button_click(btn, function() onClick(key) end)
+            local box, btn = make_button(catCol, b.text, config.ui.buttonWidth, config.ui.listButtonHeight,
+                function() onClick(key) end)
+            set_padding(box, 0, gap, 0, gap)
             panel.buttons[key] = btn
         end
 
+        local listHeight = (config.ui.listButtonHeight + gap * 2) * #buttons
         local optHost = construct("SizeBox", tree)
-        pcall(function() optHost:SetMaxDesiredHeight(config.ui.listMaxHeight) end)
+        pcall(function()
+            optHost:SetMinDesiredHeight(listHeight)
+            optHost:SetMaxDesiredHeight(listHeight)
+            optHost:SetWidthOverride((config.ui.listButtonWidth + gap * 2) * config.ui.listColumns + 12)
+        end)
         local scroll = construct("ScrollBox", tree)
         optHost:AddChild(scroll)
         local wrap = construct("WrapBox", tree)
         pcall(function()
             wrap.bExplicitWrapSize = true
-            wrap.WrapSize = config.ui.buttonWidth * #buttons
+            wrap.WrapSize = (config.ui.listButtonWidth + gap * 2) * config.ui.listColumns
         end)
         scroll:AddChild(wrap)
-        vbox:AddChild(optHost)
-        copy_slot(nBtnRow, optHost)
-        pcall(function() optHost:SetVisibility(VIS_COLLAPSED) end)
+        body:AddChild(optHost)
+        set_padding(optHost, gap * 4, 0, 0, 0)
+        panel.popup = popup
         panel.optHost, panel.optWrap = optHost, wrap
         panel.makeButton = function(text, width, height, onClickFn)
-            local box = construct("SizeBox", tree)
-            pcall(function() box:SetWidthOverride(width) box:SetHeightOverride(height) end)
-            local btn = create_widget(storageW, nBtn:GetClass())
-            copy_fields(nBtn, btn, BUTTON_FIELDS)
-            box:AddChild(btn)
-            A.set_button_text(btn, text)
-            on_button_click(btn, onClickFn)
+            local box, btn = make_button(wrap, text, width, height, onClickFn)
+            set_padding(box, gap, gap, gap, gap)
             return box, btn
         end
 
@@ -602,10 +846,8 @@ local function new(config)
             local box, btn = p.makeButton(it.text, config.ui.listButtonWidth, config.ui.listButtonHeight,
                 function() onPick(i) end)
             pcall(function() btn:SetSelected(it.selected == true) end)
-            p.optWrap:AddChild(box)
             p.optButtons[#p.optButtons + 1] = btn
         end
-        pcall(function() p.optHost:SetVisibility(VIS_VISIBLE) end)
         p.optKey = key
     end
 
@@ -617,7 +859,6 @@ local function new(config)
         end
         p.optButtons = {}
         pcall(function() p.optWrap:ClearChildren() end)
-        pcall(function() p.optHost:SetVisibility(VIS_COLLAPSED) end)
         p.optKey = nil
     end
 
@@ -626,7 +867,41 @@ local function new(config)
         if btn then pcall(function() btn:SetSelected(on) end) end
     end
 
+    function A.popup_open()
+        local p = A.panel
+        if not (p and A.is_valid(p.popup)) then return false end
+        local ok, v = pcall(function() return p.popup:IsVisible() end)
+        return ok and v == true
+    end
+
+    function A.toggle_popup(open)
+        local p = A.panel
+        if not (p and A.is_valid(p.popup)) then return end
+        if open == nil then open = not A.popup_open() end
+        if open then
+            pcall(function() p.popup:SetVisibility(VIS_VISIBLE) end)
+        else
+            A.hide_options()
+            pcall(function() p.popup:SetVisibility(VIS_COLLAPSED) end)
+        end
+        pcall(function() p.mainButton:SetSelected(open) end)
+        if A.on_popup_toggle then A.on_popup_toggle(open) end
+    end
+
+    -- 窗口标题显示筛选项数
+    function A.set_main_text(text, count)
+        local p = A.panel
+        if not p then return end
+        if config.ui.mainIcon and A.is_valid(p.title) then
+            local t = (count and count > 0) and (p.titleText .. " · " .. text) or p.titleText
+            pcall(function() p.title.Text = FText(t) p.title:Refresh() end)
+        elseif A.is_valid(p.mainButton) then
+            A.set_button_text(p.mainButton, text)
+        end
+    end
+
     function A.remove_filter_panel()
+        if A.panel and A.is_valid(A.panel.popup) then pcall(function() A.panel.popup:RemoveFromParent() end) end
         if A.panel and A.is_valid(A.panel.window) then pcall(function() A.panel.window:RemoveFromParent() end) end
         if A.is_valid(A._panel_spacer) then pcall(function() A._panel_spacer:RemoveFromParent() end) end
         A.panel = nil

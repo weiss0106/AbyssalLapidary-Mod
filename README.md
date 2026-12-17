@@ -4,17 +4,20 @@ English | [简体中文](README.zh-CN.md)
 
 An ore storage filter mod for *Abyssal Lapidary*, built on [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua.
 
-Adds a "Filter" section next to "Sort Rules" in the storage auto-arrange settings. Ores that don't match are hidden.
+Adds a "Filter" window next to "Sort Rules" in the storage auto-arrange settings. Ores that don't match are hidden.
 
 | Filter | Options |
 | --- | --- |
 | Damage | 0% / ≤8% / 8%–30% / >30% |
-| Category | 12 mineral categories, Other (unprocessed ore) |
-| Color | In-game color names, Other (unprocessed ore) |
-| Name | Minerals in the current room |
-| Activation | 0% / 1%–99% / 100% / Other |
+| Weight | ≤7g / 7–19g / 19–27g / 27–51g / >51g |
+| Category | 12 mineral categories, Other (unprocessed ore); multi-select |
+| Color | In-game color names, Other (unprocessed ore); multi-select |
+| Name | Minerals in the current room; multi-select |
+| Quality | 6 quality grades; multi-select |
+| Activation | Yes / No |
 
-- Filters combine; they persist through auto-arrange and reset when you switch rooms
+- The funnel button opens the filter list; the button next to it clears all filters
+- Multiple values in one filter match any of them; different filters combine; filters persist through auto-arrange and reset when you switch rooms
 - `Ctrl+F` clears all filters, `Ctrl+F6` rebuilds the panel
 - The in-game UI is in Chinese
 

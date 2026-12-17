@@ -30,9 +30,15 @@ function M.read_attributes(item, attrConfig, reader, normalize, caller)
     return result
 end
 
--- 条件：min / max / minExclusive / is / unknownOnly；读不到值时只命中 unknownOnly
+-- 条件：min / max / minExclusive / maxExclusive / is / unknownOnly / any（任一子条件命中）；读不到值时只命中 unknownOnly
 function M.match_condition(value, cond)
     if cond == nil then return true end
+    if cond.any then
+        for _, c in ipairs(cond.any) do
+            if M.match_condition(value, c) then return true end
+        end
+        return false
+    end
     if cond.unknownOnly then return value == nil end
     if value == nil then return false end
     if cond.min ~= nil then
@@ -40,7 +46,11 @@ function M.match_condition(value, cond)
             if not (value > cond.min) then return false end
         elseif not (value >= cond.min) then return false end
     end
-    if cond.max ~= nil and not (value <= cond.max) then return false end
+    if cond.max ~= nil then
+        if cond.maxExclusive then
+            if not (value < cond.max) then return false end
+        elseif not (value <= cond.max) then return false end
+    end
     if cond.is ~= nil then
         for _, v in ipairs(cond.is) do
             if tostring(v) == tostring(value) then return true end

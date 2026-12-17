@@ -1,4 +1,4 @@
--- kind = "range"：固定区间 ranges；kind = "is"：选项为当前房间里出现的值
+-- kind = "range"：固定区间 ranges；kind = "is"：选项为当前房间里出现的值；multi = true 时可多选
 
 local P = {}
 P.__index = P
@@ -20,8 +20,9 @@ function P:set_choices(key, values)
     for _, v in ipairs(values) do
         if v ~= nil and not seen[v] then seen[v] = true list[#list + 1] = v end
     end
-    local cur = self.choice[key]
-    if cur ~= nil and not seen[cur] then table.insert(list, 1, cur) end
+    for _, cur in ipairs(self:_selected(key)) do
+        if not seen[cur] then seen[cur] = true table.insert(list, 1, cur) end
+    end
     self.choices[key] = list
 end
 
@@ -40,18 +41,41 @@ function P:_text(d, v)
     return tostring(v)
 end
 
+function P:_selected(key)
+    local cur = self.choice[key]
+    if cur == nil then return {} end
+    if self.byKey[key].multi then return cur end
+    return { cur }
+end
+
+function P:is_selected(key, v)
+    for _, s in ipairs(self:_selected(key)) do
+        if s == v then return true end
+    end
+    return false
+end
+
 function P:options(key)
     local d = self.byKey[key]
-    local cur = self.choice[key]
-    local list = { { value = nil, text = P.ANY, selected = cur == nil } }
+    local list = { { value = nil, text = P.ANY, selected = self.choice[key] == nil } }
     for _, v in ipairs(self:_steps(key)) do
-        list[#list + 1] = { value = v, text = self:_text(d, v), selected = cur == v }
+        list[#list + 1] = { value = v, text = self:_text(d, v), selected = self:is_selected(key, v) }
     end
     return list
 end
 
+-- nil 清空；多选时再次选择同一值取消
 function P:set(key, value)
-    self.choice[key] = value
+    if value == nil or not self.byKey[key].multi then
+        self.choice[key] = value
+        return
+    end
+    local list, removed = {}, false
+    for _, s in ipairs(self:_selected(key)) do
+        if s == value then removed = true else list[#list + 1] = s end
+    end
+    if not removed then list[#list + 1] = value end
+    self.choice[key] = #list > 0 and list or nil
 end
 
 function P:reset()
@@ -65,13 +89,18 @@ end
 function P:filters()
     local f = {}
     for _, d in ipairs(self.defs) do
-        local v = self.choice[d.key]
-        if v ~= nil then
+        local sel = self:_selected(d.key)
+        if #sel > 0 then
             if d.kind == "range" then
-                local r = d.ranges[v]
-                f[d.key] = { min = r.min, max = r.max, minExclusive = r.minExclusive, unknownOnly = r.unknownOnly }
+                local any = {}
+                for _, i in ipairs(sel) do
+                    local r = d.ranges[i]
+                    any[#any + 1] = { min = r.min, max = r.max, minExclusive = r.minExclusive,
+                        maxExclusive = r.maxExclusive, unknownOnly = r.unknownOnly }
+                end
+                f[d.key] = #any == 1 and any[1] or { any = any }
             else
-                f[d.key] = { is = { v } }
+                f[d.key] = { is = sel }
             end
         end
     end

@@ -23,6 +23,9 @@ local function refresh_labels()
     for key, btn in pairs(adapter.panel.buttons) do
         adapter.set_button_text(btn, panel:label(key))
     end
+    local n = 0
+    for _ in pairs(panel:filters()) do n = n + 1 end
+    adapter.set_main_text(n == 0 and config.filterPanel.noneText or string.format(config.filterPanel.countText, n), n)
 end
 
 local COLOR_ORDER = { "红", "粉", "橙", "黄", "绿", "青", "蓝", "紫", "白", "黑" }
@@ -57,18 +60,29 @@ local function close_options()
     return openKey
 end
 
--- 再点同一按钮收起选项列表
+local function open_options(key)
+    local opts = panel:options(key)
+    adapter.show_options(key, opts, function(i)
+        panel:set(key, opts[i].value)
+        run_filter()
+        close_options()
+        open_options(key)
+    end)
+    adapter.mark_button(key, true)
+end
+
 local function on_filter_button(key)
     if close_options() == key then return end
     local entries = controller:collect()
     if entries then update_choices(entries) end
-    local opts = panel:options(key)
-    adapter.show_options(key, opts, function(i)
-        panel:set(key, opts[i].value)
-        close_options()
-        run_filter()
-    end)
-    adapter.mark_button(key, true)
+    open_options(key)
+end
+
+local function clear_all()
+    panel:reset()
+    close_options()
+    if adapter.popup_open() then adapter.toggle_popup(false) end
+    run_filter()
 end
 
 local hooked_arrange = false
@@ -78,8 +92,10 @@ local function ensure_panel()
     for _, d in ipairs(config.filterPanel.buttons) do
         buttons[#buttons + 1] = { key = d.key, text = panel:label(d.key) }
     end
-    local built, err = adapter.build_filter_panel(config.filterPanel.title, buttons, safe(on_filter_button))
+    local built, err = adapter.build_filter_panel(config.filterPanel.title, buttons, safe(on_filter_button),
+        config.filterPanel.clearText, safe(clear_all))
     if not built then return err end
+    refresh_labels()
     if not hooked_arrange then
         hooked_arrange = true
         local ok, e = adapter.on_auto_arrange(function()
@@ -89,19 +105,26 @@ local function ensure_panel()
     end
 end
 
-local lastRoom
+local lastRoom, lastBuildError
 LoopAsync(1000, function()
     ExecuteInGameThread(safe(function()
-        if not adapter.storage_widget() then return end
-        ensure_panel()
+        if not adapter.storage_widget() then
+            if adapter.popup_open() then adapter.toggle_popup(false) end
+            return
+        end
+        local err = ensure_panel()
+        if err and err ~= lastBuildError then log("Panel not built: %s", tostring(err)) end
+        lastBuildError = err
+        adapter.guard_hidden_hover()
         local room = adapter.viewed_storage_key()
         if room ~= lastRoom then
             local first = lastRoom == nil
             lastRoom = room
             if not first and (panel:any_active() or #controller.hidden > 0) then
                 panel:reset()
-                close_options()
+                adapter.toggle_popup(false)
                 controller:apply_filters({}, {})
+                refresh_labels()
             end
         end
     end))
@@ -112,15 +135,16 @@ local function on_key(fn)
     return function() ExecuteInGameThread(safe(fn)) end
 end
 
-RegisterKeyBind(Key.F, { ModifierKey.CONTROL }, on_key(function()
-    panel:reset()
-    close_options()
-    run_filter()
-end))
+RegisterKeyBind(Key.F, { ModifierKey.CONTROL }, on_key(clear_all))
 
 RegisterKeyBind(Key.F6, { ModifierKey.CONTROL }, on_key(function()
     adapter.remove_filter_panel()
     log("%s", tostring(ensure_panel() or "Panel rebuilt"))
+end))
+
+ExecuteInGameThread(safe(function()
+    local n = adapter.restore_hidden_state()
+    if n > 0 then log("Restored %d ores hidden before reload", n) end
 end))
 
 log("v%s loaded", config.version)
