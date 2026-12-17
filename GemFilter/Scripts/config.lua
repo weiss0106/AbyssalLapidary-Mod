@@ -23,8 +23,6 @@ return {
 
     otherCategoryName = "其他",
     otherColorName = "其他",
-    rockCategory = "岩石",
-    rawOreRank = 2147483647,
 
     colorRules = { whiteMaxSaturation = 0.18, blackMaxValue = 0.2, pinkMaxSaturation = 0.6, pinkMinValue = 0.6 },
 

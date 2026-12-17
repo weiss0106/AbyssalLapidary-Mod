@@ -140,22 +140,81 @@ local function new(config)
         return r
     end
 
+    local function mineral_table()
+        if not A.is_valid(A._detector) then A._detector = first_instance("ActivationDetectorComponent") end
+        return A._detector and A._detector.MineralDataTable
+    end
+
+    -- 矿物数据表的一行：中文名、大类资产、颜色、材质序号
+    local row_cache = {}
+    local function mineral_row(rowName)
+        if row_cache[rowName] ~= nil then return row_cache[rowName] or nil end
+        local r = false
+        pcall(function()
+            local row = mineral_table():FindRow(rowName)
+            if not row then return end
+            local d = { name = A.normalize(row.MineralName), index = A.normalize(row.MaterialIndex) }
+            pcall(function()
+                local m = row.OreAsMaterial
+                if A.is_valid(m) then d.materialPath = m:GetFullName() end
+            end)
+            pcall(function()
+                local col = row.Color
+                d.rawColor = { R = col.R, G = col.G, B = col.B, A = col.A or 1 }
+            end)
+            r = d
+        end)
+        row_cache[rowName] = r
+        return r or nil
+    end
+
+    -- 已鉴定矿物中品质最高的一种，同品质取体素多的
+    local function best_mineral(obj)
+        local data = obj["Output Data"]
+        if not A.is_valid(data) then return nil end
+        local voxels = {}
+        pcall(function()
+            data.Map_IndexToVoxelNum:ForEach(function(k, v) voxels[k:get()] = v:get() end)
+        end)
+        local best, bestQ, bestN
+        pcall(function()
+            data.MineralIdentificationInfos:ForEach(function(_, elem)
+                local e = elem:get()
+                local q = A.normalize(e.MineralQuality)
+                if type(q) ~= "number" or q <= 0 then return end
+                local row = mineral_row(e.MineralName:ToString())
+                if not row then return end
+                local n = voxels[row.index] or 0
+                if not best or q > bestQ or (q == bestQ and n > bestN) then
+                    best, bestQ, bestN = row, q, n
+                end
+            end)
+        end)
+        return best
+    end
+
+    -- 名称、分类、颜色取 best_mineral，没有时取主要矿物
     function A.mineral_data(obj)
         local key = obj:GetFullName()
         local r = A._mineral_cache[key]
         if r then return r end
-        local a, b, c = {}, {}, {}
-        obj:GetMajorMineral(a, b, c)
-        r = { name = A.normalize(c.MineralName) }
-        pcall(function()
-            local m = c.OreAsMaterial
-            if A.is_valid(m) then r.materialPath = m:GetFullName() end
-        end)
-        pcall(function()
-            local col = c.Color
-            r.rawColor = { R = col.R, G = col.G, B = col.B, A = col.A or 1 }
-            r.color = A.classify_color(col.R, col.G, col.B)
-        end)
+        local best = best_mineral(obj)
+        if best then
+            r = { name = best.name, materialPath = best.materialPath, rawColor = best.rawColor }
+        else
+            local a, b, c = {}, {}, {}
+            obj:GetMajorMineral(a, b, c)
+            r = { name = A.normalize(c.MineralName) }
+            pcall(function()
+                local m = c.OreAsMaterial
+                if A.is_valid(m) then r.materialPath = m:GetFullName() end
+            end)
+            pcall(function()
+                local col = c.Color
+                r.rawColor = { R = col.R, G = col.G, B = col.B, A = col.A or 1 }
+            end)
+        end
+        if r.rawColor then r.color = A.classify_color(r.rawColor.R, r.rawColor.G, r.rawColor.B) end
         A._mineral_cache[key] = r
         return r
     end
@@ -188,7 +247,6 @@ local function new(config)
     function A.category_of(obj)
         local other = config.otherCategoryName
         local okI, info = pcall(arrange_info, obj)
-        if okI and info.MineralTypeRank == config.rawOreRank then return other end
         local names = A.type_names()
         local okD, d = pcall(A.mineral_data, obj)
         if okD and d.materialPath and A._type_by_path then
@@ -200,10 +258,6 @@ local function new(config)
         return other
     end
 
-    local function is_unprocessed(obj)
-        local c = A.category_of(obj)
-        return c == config.otherCategoryName or c == config.rockCategory
-    end
 
     local function to_srgb(x)
         x = math.max(0, math.min(1, x or 0))
@@ -297,9 +351,8 @@ local function new(config)
     A.custom["@mineral"] = function(obj, def)
         local d = A.mineral_data(obj)
         if def.pick == "color" then
-            if is_unprocessed(obj) then return config.otherColorName end
             if d.gameColor == nil then d.gameColor = game_color_name(d.rawColor) or false end
-            return d.gameColor or d.color
+            return d.gameColor or d.color or config.otherColorName
         end
         return d[def.pick]
     end
@@ -454,40 +507,24 @@ local function new(config)
     -- 隐藏的石头不弹信息栏、不描边
     function A.guard_hidden_hover()
         if A._hover_guarded then return true end
-        local pawn = first_instance("BP_OreStorage_C")
         local ore = first_instance("BP_VoxelWorldCtl_C")
-        if not (pawn and ore) then return false end
-        local showPath = function_path(pawn, "ShowHoverInfo")
+        if not ore then return false end
         local outlinePath = function_path(ore, "SetOutlineEnabled")
-        if not (showPath and outlinePath) then
+        if not outlinePath then
             if not A._hover_warned then A._hover_warned = true A.log("Hover functions not found") end
             return false
         end
-        local function forget_hidden_target(p)
-            local okC, o = pcall(function() return p.CastingVoxelWorldCtl end)
-            if okC and A.is_hidden(o) then
-                pcall(function() p:DestroyHoverInform() end)
-                pcall(function() o:SetOutlineEnabled(false) end)
-                pcall(function() p.CastingVoxelWorldCtl = nil end)
-            end
-        end
-        local ok1 = pcall(RegisterHook, showPath, function() end, function(ctx)
-            forget_hidden_target(ctx:get())
-        end)
-        local pressPath = function_path(pawn, "RefreshHoverOnPress")
-        if pressPath then
-            pcall(RegisterHook, pressPath, function() end, function(ctx)
-                forget_hidden_target(ctx:get())
-            end)
-        end
-        local ok2 = pcall(RegisterHook, outlinePath, function() end, function(ctx, enabled)
+        -- 下一帧关闭隐藏石头的描边
+        local ok = pcall(RegisterHook, outlinePath, function() end, function(ctx, enabled)
             local okE, on = pcall(function() return enabled:get() end)
-            if okE and on == true then
-                local o = ctx:get()
-                if A.is_hidden(o) then pcall(function() o:SetOutlineEnabled(false) end) end
-            end
+            if not (okE and on == true) then return end
+            local o = ctx:get()
+            if not A.is_hidden(o) then return end
+            ExecuteInGameThread(function()
+                if A.is_valid(o) and A.is_hidden(o) then pcall(function() o:SetOutlineEnabled(false) end) end
+            end)
         end)
-        A._hover_guarded = ok1 and ok2
+        A._hover_guarded = ok
         if not A._hover_guarded then A.log("Could not hook hover info") end
         return A._hover_guarded
     end
@@ -572,9 +609,7 @@ local function new(config)
     end
 
     -- 从 icons/ 导入按钮图标
-    local icon_cache = {}
     local function load_icon(file)
-        if icon_cache[file] then return icon_cache[file] end
         local sys = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         local render = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
         local world = FindFirstOf("PlayerController")
@@ -583,7 +618,7 @@ local function new(config)
                 .. "Binaries/Win64/ue4ss/Mods/GemFilter/icons/" .. file)
             return render:ImportFileAsTexture2D(world, path)
         end)
-        if ok and A.is_valid(tex) then icon_cache[file] = tex return tex end
+        if ok and A.is_valid(tex) then return tex end
         A.log("Could not load icon %s: %s", file, tostring(tex))
         return nil
     end
@@ -608,14 +643,15 @@ local function new(config)
         click_handlers[btn:GetFullName()] = fn
         if click_hooked then return end
         click_hooked = true
+        -- 点击处理放到下一帧
         RegisterHook(BUTTON_CLICK, function(ctx)
-            local okS, self = pcall(function() return ctx:get() end)
-            if not okS or not A.is_valid(self) then return end
-            local h = click_handlers[self:GetFullName()]
-            if h then
+            local okS, name = pcall(function() return ctx:get():GetFullName() end)
+            local h = okS and click_handlers[name]
+            if not h then return end
+            ExecuteInGameThread(function()
                 local ok, err = pcall(h)
                 if not ok then A.log("Click handler error: %s", tostring(err)) end
-            end
+            end)
         end)
     end
 
