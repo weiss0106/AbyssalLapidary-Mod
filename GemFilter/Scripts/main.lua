@@ -45,7 +45,21 @@ local function update_choices(entries)
     panel:set_choices("name", Panel.collect_values(entries, "name"))
 end
 
-local function run_filter()
+-- 整理完成和描边的钩子在第一次筛选时才挂
+local filterHooked = false
+local run_filter
+local function ensure_filter_hooks()
+    if filterHooked then return end
+    filterHooked = true
+    local ok, e = adapter.on_auto_arrange(function()
+        if panel:any_active() then ExecuteInGameThread(safe(run_filter)) end
+    end)
+    if not ok then log("Could not hook auto-arrange: %s", tostring(e)) end
+    adapter.guard_hidden_hover()
+end
+
+function run_filter()
+    if panel:any_active() then ensure_filter_hooks() end
     local entries = controller:collect()
     if not entries then return end
     update_choices(entries)
@@ -85,7 +99,6 @@ local function clear_all()
     run_filter()
 end
 
-local hooked_arrange = false
 local function ensure_panel()
     if adapter.panel_alive() then return end
     local buttons = {}
@@ -96,40 +109,61 @@ local function ensure_panel()
         config.filterPanel.clearText, safe(clear_all))
     if not built then return err end
     refresh_labels()
-    if not hooked_arrange then
-        hooked_arrange = true
-        local ok, e = adapter.on_auto_arrange(function()
-            if panel:any_active() then ExecuteInGameThread(safe(run_filter)) end
-        end)
-        if not ok then log("Could not hook auto-arrange: %s", tostring(e)) end
-    end
 end
 
-local lastRoom, lastBuildError
-LoopAsync(1000, function()
-    ExecuteInGameThread(safe(function()
-        if not adapter.storage_widget() then
-            if adapter.popup_open() then adapter.toggle_popup(false) end
-            return
+-- 换房间时清空筛选
+local lastRoom
+local function on_room_switch()
+    local room = adapter.viewed_storage_key()
+    if lastRoom and room ~= lastRoom and (panel:any_active() or #controller.hidden > 0) then
+        panel:reset()
+        adapter.toggle_popup(false)
+        controller:apply_filters({}, {})
+        refresh_labels()
+    end
+    lastRoom = room
+end
+if not adapter.on_room_switch(safe(on_room_switch)) then log("Could not hook room buttons") end
+
+-- 打开仓库后建筛选面板，最多重试 3 秒
+local lastBuildError
+local building, built = false, false
+local function build_panel_soon()
+    if building or adapter.panel_alive() then return end
+    building, built = true, false
+    local tries = 0
+    LoopAsync(100, function()
+        tries = tries + 1
+        if built or tries > 30 then
+            building = false
+            return true
         end
-        local err = ensure_panel()
-        if err and err ~= lastBuildError then log("Panel not built: %s", tostring(err)) end
-        lastBuildError = err
-        adapter.guard_hidden_hover()
-        local room = adapter.viewed_storage_key()
-        if room ~= lastRoom then
-            local first = lastRoom == nil
-            lastRoom = room
-            if not first and (panel:any_active() or #controller.hidden > 0) then
-                panel:reset()
-                adapter.toggle_popup(false)
-                controller:apply_filters({}, {})
-                refresh_labels()
+        ExecuteInGameThread(safe(function()
+            if built or not adapter.storage_widget() then return end
+            local err = ensure_panel()
+            if err and err ~= lastBuildError then log("Panel not built: %s", tostring(err)) end
+            lastBuildError = err
+            if not err then
+                built = true
+                if not lastRoom then lastRoom = adapter.viewed_storage_key() end
             end
-        end
-    end))
-    return false
-end)
+        end))
+        return false
+    end)
+end
+
+local BUILD_DELAY_MS = 2000
+local function build_panel_later()
+    local fired = false
+    LoopAsync(BUILD_DELAY_MS, function()
+        if fired then return true end
+        fired = true
+        ExecuteInGameThread(safe(build_panel_soon))
+        return true
+    end)
+end
+if not adapter.on_storage_open(build_panel_later) then log("Could not hook storage open") end
+ExecuteInGameThread(safe(build_panel_soon))
 
 local function on_key(fn)
     return function() ExecuteInGameThread(safe(fn)) end

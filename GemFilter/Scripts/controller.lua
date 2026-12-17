@@ -8,6 +8,7 @@
 --   is_valid(item)           -> true | false
 --   take_errors()            -> { 名称 = 错误 }（可选）
 --   save_hidden_state()      -> 记下当前隐藏状态（可选）
+--   ref(item) / deref(ref)   -> 隐藏列表里存的引用与还原（可选，默认直接存 item）
 
 local logic = require("gem_logic")
 
@@ -41,9 +42,11 @@ function Controller:collect()
 end
 
 function Controller:_unhide_all()
+    local A = self.adapter
     local n = 0
-    for _, item in ipairs(self.hidden) do
-        if self.adapter.is_valid(item) and self.adapter.set_hidden(item, false) then n = n + 1 end
+    for _, ref in ipairs(self.hidden) do
+        local item = A.deref and A.deref(ref) or ref
+        if A.is_valid(item) and A.set_hidden(item, false) then n = n + 1 end
     end
     self.hidden = {}
     return n
@@ -62,7 +65,9 @@ function Controller:apply_filters(entries, filters)
     end
     local hit, miss = logic.split_by_filter(entries, filters)
     for _, e in ipairs(miss) do
-        if self.adapter.set_hidden(e.item, true) then self.hidden[#self.hidden + 1] = e.item end
+        if self.adapter.set_hidden(e.item, true) then
+            self.hidden[#self.hidden + 1] = self.adapter.ref and self.adapter.ref(e.item) or e.item
+        end
     end
     self:_save_state()
     self.log("Filter applied: %d shown, %d hidden", #hit, #self.hidden)

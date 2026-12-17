@@ -81,6 +81,7 @@ local function new(config)
     function A.list_items(storage)
         local src = config.itemSource
         A._info_cache, A._mineral_cache = {}, {}
+        A._ore_storage_bp, A._detector = nil, nil
         local items = {}
         for _, obj in ipairs(FindAllOf(src.class) or {}) do
             if is_instance(obj) and matches_where(obj, src.where) and in_storage(obj, storage, src.storageField) then
@@ -145,15 +146,17 @@ local function new(config)
         return A._detector and A._detector.MineralDataTable
     end
 
-    -- 矿物数据表的一行：中文名、大类资产、颜色、材质序号
+    -- 矿物数据表的一行：中文名、大类资产、颜色
     local row_cache = {}
     local function mineral_row(rowName)
         if row_cache[rowName] ~= nil then return row_cache[rowName] or nil end
         local r = false
         pcall(function()
-            local row = mineral_table():FindRow(rowName)
+            local dt = mineral_table()
+            if not A.is_valid(dt) then return end
+            local row = dt:FindRow(rowName)
             if not row then return end
-            local d = { name = A.normalize(row.MineralName), index = A.normalize(row.MaterialIndex) }
+            local d = { name = A.normalize(row.MineralName) }
             pcall(function()
                 local m = row.OreAsMaterial
                 if A.is_valid(m) then d.materialPath = m:GetFullName() end
@@ -168,29 +171,23 @@ local function new(config)
         return r or nil
     end
 
-    -- 已鉴定矿物中品质最高的一种，同品质取体素多的
+    -- 已鉴定矿物中品质最高的一种
     local function best_mineral(obj)
         local data = obj["Output Data"]
         if not A.is_valid(data) then return nil end
-        local voxels = {}
-        pcall(function()
-            data.Map_IndexToVoxelNum:ForEach(function(k, v) voxels[k:get()] = v:get() end)
-        end)
-        local best, bestQ, bestN
+        local bestName, bestQ
         pcall(function()
             data.MineralIdentificationInfos:ForEach(function(_, elem)
                 local e = elem:get()
                 local q = A.normalize(e.MineralQuality)
                 if type(q) ~= "number" or q <= 0 then return end
-                local row = mineral_row(e.MineralName:ToString())
-                if not row then return end
-                local n = voxels[row.index] or 0
-                if not best or q > bestQ or (q == bestQ and n > bestN) then
-                    best, bestQ, bestN = row, q, n
+                if not bestQ or q > bestQ then
+                    local okN, n = pcall(function() return e.MineralName:ToString() end)
+                    if okN and type(n) == "string" and n ~= "" and n ~= "None" then bestName, bestQ = n, q end
                 end
             end)
         end)
-        return best
+        return bestName and mineral_row(bestName) or nil
     end
 
     -- 名称、分类、颜色取 best_mineral，没有时取主要矿物
@@ -388,15 +385,17 @@ local function new(config)
         return n and n:match("^%S+%s+(.+)$") or n
     end
 
+    -- 隐藏记录存对象路径
     local function hide_actor(actor, hidden)
         local key = actor:GetFullName()
         if hidden then
             if saved_vis[key] then return true end
             local comps, root = scene_components(actor)
-            local saved = { actor = actor }
+            local saved = { path = object_path(actor), comps = {} }
             for _, c in ipairs(comps) do
                 local okV, vis = pcall(function() return c:IsVisible() end)
-                saved[#saved + 1] = { c = c, v = okV and vis or false }
+                local cp = object_path(c)
+                if cp then saved.comps[#saved.comps + 1] = { path = cp, v = okV and vis or false } end
             end
             local okC, coll = pcall(function() return actor:GetActorEnableCollision() end)
             saved.collision = okC and coll
@@ -409,8 +408,9 @@ local function new(config)
         local saved = saved_vis[key]
         if saved then
             pcall(function() actor:K2_GetRootComponent():SetVisibility(true, true) end)
-            for _, rec in ipairs(saved) do
-                if A.is_valid(rec.c) then pcall(function() rec.c:SetVisibility(rec.v, false) end) end
+            for _, rec in ipairs(saved.comps) do
+                local c = StaticFindObject(rec.path)
+                if A.is_valid(c) then pcall(function() c:SetVisibility(rec.v, false) end) end
             end
             if saved.collision ~= false then pcall(function() actor:SetActorEnableCollision(true) end) end
             saved_vis[key] = nil
@@ -430,6 +430,10 @@ local function new(config)
         return ok
     end
 
+    -- 隐藏列表存对象路径，用时再查找
+    function A.ref(item) return object_path(item) end
+    function A.deref(path) return path and StaticFindObject(path) or nil end
+
     function A.is_hidden(actor)
         local n = full_name(actor)
         return n ~= nil and saved_vis[n] ~= nil
@@ -441,14 +445,10 @@ local function new(config)
     function A.save_hidden_state()
         local lines = {}
         for _, saved in pairs(saved_vis) do
-            local ap = object_path(saved.actor)
-            if ap then
-                lines[#lines + 1] = "A " .. (saved.collision == false and "0" or "1") .. " " .. ap
-                for _, rec in ipairs(saved) do
-                    if not rec.v then
-                        local cp = object_path(rec.c)
-                        if cp then lines[#lines + 1] = "C " .. cp end
-                    end
+            if saved.path then
+                lines[#lines + 1] = "A " .. (saved.collision == false and "0" or "1") .. " " .. saved.path
+                for _, rec in ipairs(saved.comps) do
+                    if not rec.v then lines[#lines + 1] = "C " .. rec.path end
                 end
             end
         end
@@ -639,18 +639,31 @@ local function new(config)
     local BUTTON_CLICK = "/Game/AGCMC/UIMisc/WBPs/WBP_GCMCButton.WBP_GCMCButton_C:BndEvt__WBP_Button_Button_K2Node_ComponentBoundEvent_0_OnButtonClickedEvent__DelegateSignature"
     local click_handlers = {}
     local click_hooked = false
-    local function on_button_click(btn, fn)
-        click_handlers[btn:GetFullName()] = fn
+    -- 按钮点击钩子，按按钮名字分发，下一帧处理
+    local function watch_buttons()
         if click_hooked then return end
-        click_hooked = true
-        -- 点击处理放到下一帧
-        RegisterHook(BUTTON_CLICK, function(ctx)
+        click_hooked = pcall(RegisterHook, BUTTON_CLICK, function(ctx)
             local okS, name = pcall(function() return ctx:get():GetFullName() end)
             local h = okS and click_handlers[name]
             if not h then return end
             ExecuteInGameThread(function()
                 local ok, err = pcall(h)
                 if not ok then A.log("Click handler error: %s", tostring(err)) end
+            end)
+        end)
+    end
+
+    local function on_button_click(btn, fn)
+        click_handlers[btn:GetFullName()] = fn
+        watch_buttons()
+    end
+
+    -- 仓库界面打开后下一帧调用 fn
+    function A.on_storage_open(fn)
+        return pcall(RegisterHook, "/Script/GCMC.StorageSelectionOverlay:ConfigureSelection", function() end, function()
+            ExecuteInGameThread(function()
+                local ok, err = pcall(fn)
+                if not ok then A.log("Storage open handler error: %s", tostring(err)) end
             end)
         end)
     end
@@ -669,14 +682,23 @@ local function new(config)
         return best
     end
 
-    function A.panel_alive()
-        local w = A.panel and A.panel.window
-        if not A.is_valid(w) then return false end
-        local ok, parent = pcall(function() return w:GetParent() end)
-        if not (ok and A.is_valid(parent)) then return false end
+    -- 仓库界面关闭或更换时丢弃旧面板引用
+    function A.forget_stale_panel()
+        if not A.panel then return end
         local cur = A.storage_widget()
-        if cur and A.is_valid(A.panel.owner) and cur:GetFullName() ~= A.panel.owner:GetFullName() then return false end
-        return true
+        if not cur or full_name(cur) ~= A.panel.ownerName then A.panel = nil end
+    end
+
+    local function live_panel()
+        A.forget_stale_panel()
+        return A.panel
+    end
+
+    function A.panel_alive()
+        local p = live_panel()
+        if not (p and A.is_valid(p.window)) then return false end
+        local ok, parent = pcall(function() return p.window:GetParent() end)
+        return ok and A.is_valid(parent)
     end
 
     -- 删除重载前留下的面板
@@ -734,6 +756,8 @@ local function new(config)
 
         A.remove_stale_panels(row, nWin, title)
         remove_stale_popups(nWin:GetClass())
+        for k in pairs(click_handlers) do click_handlers[k] = nil end
+        local spacer
         local idx = row:GetChildIndex(nWin)
         local nSpacer = idx and idx > 0 and child(row, idx - 1) or nil
         if nSpacer then
@@ -741,7 +765,7 @@ local function new(config)
             pcall(function() sp:SetSize(nSpacer.Size) end)
             row:AddChild(sp)
             copy_slot(nSpacer, sp)
-            A._panel_spacer = sp
+            spacer = sp
         end
 
         local win = create_widget(storageW, nWin:GetClass())
@@ -795,7 +819,7 @@ local function new(config)
         local btnRow = construct("HorizontalBox", tree)
         vbox:AddChild(btnRow)
         copy_slot(nBtnRow, btnRow)
-        local panel = { window = win, buttons = {}, owner = storageW, title = titleW, titleText = title }
+        local panel = { window = win, buttons = {}, ownerName = full_name(storageW), title = titleW, titleText = title }
         local mainBox, mainBtn = make_button(btnRow, title, nil, nil, function() A.toggle_popup() end)
         copy_slot(nBtnBox, mainBox)
         if config.ui.mainIcon then A.set_button_icon(mainBtn, config.ui.mainIcon) end
@@ -861,6 +885,7 @@ local function new(config)
         body:AddChild(optHost)
         set_padding(optHost, gap * 4, 0, 0, 0)
         panel.popup = popup
+        panel.spacer = spacer
         panel.optHost, panel.optWrap = optHost, wrap
         panel.makeButton = function(text, width, height, onClickFn)
             local box, btn = make_button(wrap, text, width, height, onClickFn)
@@ -874,7 +899,7 @@ local function new(config)
     end
 
     function A.show_options(key, items, onPick)
-        local p = A.panel
+        local p = live_panel()
         if not p then return end
         A.hide_options()
         p.optButtons = {}
@@ -888,7 +913,7 @@ local function new(config)
     end
 
     function A.hide_options()
-        local p = A.panel
+        local p = live_panel()
         if not p then return end
         for _, btn in ipairs(p.optButtons or {}) do
             pcall(function() click_handlers[btn:GetFullName()] = nil end)
@@ -899,19 +924,20 @@ local function new(config)
     end
 
     function A.mark_button(key, on)
-        local btn = A.panel and A.panel.buttons[key]
+        local p = live_panel()
+        local btn = p and p.buttons[key]
         if btn then pcall(function() btn:SetSelected(on) end) end
     end
 
     function A.popup_open()
-        local p = A.panel
+        local p = live_panel()
         if not (p and A.is_valid(p.popup)) then return false end
         local ok, v = pcall(function() return p.popup:IsVisible() end)
         return ok and v == true
     end
 
     function A.toggle_popup(open)
-        local p = A.panel
+        local p = live_panel()
         if not (p and A.is_valid(p.popup)) then return end
         if open == nil then open = not A.popup_open() end
         if open then
@@ -926,7 +952,7 @@ local function new(config)
 
     -- 窗口标题显示筛选项数
     function A.set_main_text(text, count)
-        local p = A.panel
+        local p = live_panel()
         if not p then return end
         if config.ui.mainIcon and A.is_valid(p.title) then
             local t = (count and count > 0) and (p.titleText .. " · " .. text) or p.titleText
@@ -937,10 +963,30 @@ local function new(config)
     end
 
     function A.remove_filter_panel()
-        if A.panel and A.is_valid(A.panel.popup) then pcall(function() A.panel.popup:RemoveFromParent() end) end
-        if A.panel and A.is_valid(A.panel.window) then pcall(function() A.panel.window:RemoveFromParent() end) end
-        if A.is_valid(A._panel_spacer) then pcall(function() A._panel_spacer:RemoveFromParent() end) end
+        local p = live_panel()
+        if p then
+            for _, w in ipairs({ p.popup, p.window, p.spacer }) do
+                if A.is_valid(w) then pcall(function() w:RemoveFromParent() end) end
+            end
+        end
         A.panel = nil
+    end
+
+    -- 点房间按钮（I/II/III）后，下一帧调用 fn
+    function A.on_room_switch(fn)
+        local ok = false
+        for _, name in ipairs({ "ChooseFirstRoom", "ChooseSecondRoom", "ChooseThirdRoom" }) do
+            local okH = pcall(RegisterHook, "/Script/GCMC.StorageSelectionOverlay:" .. name,
+                function() end,
+                function()
+                    ExecuteInGameThread(function()
+                        local okF, err = pcall(fn)
+                        if not okF then A.log("Room switch handler error: %s", tostring(err)) end
+                    end)
+                end)
+            ok = ok or okH
+        end
+        return ok
     end
 
     function A.on_auto_arrange(fn)

@@ -18,7 +18,7 @@ Adds a "Filter" window next to "Sort Rules" in the storage auto-arrange settings
 
 - The funnel button opens the filter list; the button next to it clears all filters
 - Multiple values in one filter match any of them; different filters combine; filters persist through auto-arrange and reset when you switch rooms
-- For ores with several minerals, Category, Color and Name use the highest-quality identified mineral (larger volume on ties); if none is identified, the game's main mineral is used
+- For ores with several minerals, Category, Color and Name use the highest-quality identified mineral; if none is identified, the game's main mineral is used
 - `Ctrl+F` clears all filters, `Ctrl+F6` rebuilds the panel
 - The in-game UI is in Chinese
 
