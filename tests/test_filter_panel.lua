@@ -1,64 +1,49 @@
+-- 用法（仓库根目录）：lua5.4 tests/test_filter_panel.lua
 package.path = "GemSorter/Scripts/?.lua;" .. package.path
 local P = require("filter_panel")
 local logic = require("gem_logic")
+
 local passed, failed = 0, 0
 local function check(name, cond)
     if cond then passed = passed + 1 else failed = failed + 1 print("FAIL: " .. name) end
 end
 
 local p = P.new({
-    { key = "damage", title = "破损", kind = "max", steps = { 0, 0.05, 0.1 } },
+    { key = "damage", title = "破损", kind = "range", ranges = {
+        { text = "0%", max = 1e-6 },
+        { text = "≤8%", min = 1e-6, minExclusive = true, max = 0.08 + 1e-6 },
+        { text = ">8%", min = 0.08 + 1e-6, minExclusive = true },
+        { text = "其他", unknownOnly = true } } },
     { key = "name", title = "名称", kind = "is" },
 })
-check("一级按钮只显示标题", p:label("damage") == "破损")
+check("按钮显示标题", p:label("damage") == "破损")
 check("初始无条件", not p:any_active())
-p:next("damage")
-check("第一档 无", p:value_text("damage") == "无")
-p:next("damage")
-check("第二档 5%", p:value_text("damage") == "≤5%")
-check("条件 max", math.abs(p:filters().damage.max - 0.05) < 1e-6)
-p:next("damage") p:next("damage")
-check("循环回不限", p.choice.damage == nil)
-check("prev 从不限到最后一档", p:prev("damage") == 0.1)
 
-local entries = {
-    { attrs = { name = "红宝石", damage = 0 } },
-    { attrs = { name = "蓝宝石", damage = 0.2 } },
-    { attrs = { name = "蓝宝石", damage = 0.01 } },
-}
+local o = p:options("damage")
+check("第一项是不限且选中", o[1].text == "不限" and o[1].value == nil and o[1].selected)
+check("区间选项", #o == 5 and o[3].text == "≤8%")
+
+local ds = { { attrs = { damage = 0 } }, { attrs = { damage = 0.08 } }, { attrs = { damage = 0.081 } }, { attrs = {} } }
+local function hits(key, v) p:reset() p:set(key, v) return (logic.split_by_filter(ds, p:filters())) end
+check("0%", #hits("damage", 1) == 1)
+check("≤8% 不含 0", #hits("damage", 2) == 1 and hits("damage", 2)[1].attrs.damage == 0.08)
+check(">8%", #hits("damage", 3) == 1)
+check("其他只含读不到的", #hits("damage", 4) == 1 and hits("damage", 4)[1].attrs.damage == nil)
+check("选中项标记", p:options("damage")[5].selected)
+
+local entries = { { attrs = { name = "红宝石" } }, { attrs = { name = "蓝宝石" } }, { attrs = { name = "蓝宝石" } } }
 local names = P.collect_values(entries, "name")
-check("按次数排", names[1] == "蓝宝石" and names[2] == "红宝石")
+check("按出现次数排序", names[1] == "蓝宝石" and names[2] == "红宝石")
+check("自定义顺序", P.collect_values(entries, "name", function(v) return v == "红宝石" and 1 or 2 end)[1] == "红宝石")
+p:reset()
 p:set_choices("name", names)
-p:next("name")
-check("名称第一档", p:value_text("name") == "蓝宝石")
-local hit = logic.split_by_filter(entries, p:filters())
-check("两个条件同时生效", #hit == 1 and hit[1].attrs.damage == 0.01)
-local opts = p:options("damage")
-check("列表第一项是不限", opts[1].text == "不限" and opts[1].value == nil)
-check("列表包含档位", #opts == 4 and opts[3].text == "≤5%")
-check("当前档位标记选中", opts[4].selected == true)
-p:set("damage", nil)
-check("设为不限", p:options("damage")[1].selected)
-local f = P.new({ { key = "impurity", title = "杂质", kind = "flag" } })
-local fo = f:options("impurity")
-check("杂质三项", #fo == 3 and fo[2].text == "有" and fo[3].text == "无")
-f:set("impurity", true)
-local es = { { attrs = { impurity = 0 } }, { attrs = { impurity = 0.02 } } }
-local h = logic.split_by_filter(es, f:filters())
-check("有杂质", #h == 1 and h[1].attrs.impurity == 0.02)
-f:set("impurity", false)
-h = logic.split_by_filter(es, f:filters())
-check("无杂质", #h == 1 and h[1].attrs.impurity == 0)
-local r = P.new({ { key = "damage", title = "破损", kind = "range", ranges = {
-    { text = "0%", max = 1e-6 }, { text = "≤8%", min = 1e-6, minExclusive = true, max = 0.08 + 1e-6 },
-    { text = ">8%", min = 0.08 + 1e-6, minExclusive = true } } } })
-local ro = r:options("damage")
-check("破损四项", #ro == 4 and ro[2].text == "0%" and ro[4].text == ">8%")
-local ds = { { attrs = { damage = 0 } }, { attrs = { damage = 0.08 } }, { attrs = { damage = 0.081 } } }
-r:set("damage", 1) h = logic.split_by_filter(ds, r:filters())
-check("0%", #h == 1 and h[1].attrs.damage == 0)
-r:set("damage", 2) h = logic.split_by_filter(ds, r:filters())
-check("≤8% 不含 0", #h == 1 and h[1].attrs.damage == 0.08)
-r:set("damage", 3) h = logic.split_by_filter(ds, r:filters())
-check(">8%", #h == 1 and h[1].attrs.damage == 0.081)
+check("is 选项", #p:options("name") == 3)
+p:set("name", "翡翠")
+p:set_choices("name", names)
+check("当前值不在列表时保留", p:options("name")[2].value == "翡翠")
+check("is 条件", p:filters().name.is[1] == "翡翠" and p:any_active())
+p:reset()
+check("reset 清空", not p:any_active())
+
 print(string.format("%d passed, %d failed", passed, failed))
+os.exit(failed == 0 and 0 or 1)
