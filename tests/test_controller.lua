@@ -1,5 +1,3 @@
--- 用假适配层测试 controller.lua，也是适配层接口的最小示例。
--- 用法（仓库根目录）：lua5.4 tests/test_controller.lua
 package.path = "GemSorter/Scripts/?.lua;" .. package.path
 local Controller = require("controller")
 

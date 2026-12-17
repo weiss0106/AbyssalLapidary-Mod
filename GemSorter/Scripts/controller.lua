@@ -1,7 +1,4 @@
--- controller.lua
--- 读取当前房间的石头属性并应用筛选。只通过 adapter 和游戏交互，不依赖 UE4SS。
---
--- adapter 需要提供：
+-- adapter 接口：
 --   find_storage()           -> storage | nil, 错误信息
 --   list_items(storage)      -> { item, ... } | nil, 错误信息
 --   read_field(obj, name)    -> 字段值
@@ -25,7 +22,6 @@ function Controller.new(adapter, config, log)
     return self
 end
 
--- 读出当前房间所有石头的属性：{ { item, attrs }, ... }
 function Controller:collect()
     local A = self.adapter
     local storage, err = A.find_storage()
@@ -52,7 +48,6 @@ function Controller:_unhide_all()
     return n
 end
 
--- 先恢复之前隐藏的石头，再隐藏不符合 filters 的。filters 为空时全部显示
 function Controller:apply_filters(entries, filters)
     local shown = self:_unhide_all()
     if next(filters or {}) == nil then

@@ -1,4 +1,3 @@
--- 用法（仓库根目录）：lua5.4 tests/test_filter_panel.lua
 package.path = "GemSorter/Scripts/?.lua;" .. package.path
 local P = require("filter_panel")
 local logic = require("gem_logic")

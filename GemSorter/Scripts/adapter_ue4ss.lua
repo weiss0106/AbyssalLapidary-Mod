@@ -1,19 +1,15 @@
--- adapter_ue4ss.lua
--- 适配层：所有 UE4SS 专有的调用都在这个文件里。换用其他 Mod 接口时，实现同名函数即可。
-
 local function new(config)
     local A = {}
-    A.log = function() end  -- 由 main.lua 设置
+    A.log = function() end
     A._info_cache, A._mineral_cache = {}, {}
 
-    -- ===== 基础工具 =====
     function A.is_valid(obj)
         if obj == nil then return false end
         local ok, valid = pcall(function() return obj:IsValid() end)
         return ok and valid == true
     end
 
-    -- UE 的 FName/FString/FText 转字符串；数字、布尔原样返回；无效对象返回 nil
+    -- UE 值转 Lua 值，无效对象返回 nil
     function A.normalize(value)
         if value == nil then return nil end
         local t = type(value)
@@ -49,8 +45,6 @@ local function new(config)
         return nil
     end
 
-    -- ===== 仓库与石头 =====
-    -- 当前查看的仓库房间
     function A.find_storage()
         local first
         for _, s in ipairs(FindAllOf(config.storageClass) or {}) do
@@ -95,8 +89,6 @@ local function new(config)
         return items
     end
 
-    -- ===== 属性读取 =====
-    -- 每种读取第一次出错的原因，由 controller 取走打日志
     A.errors = {}
     function A.take_errors()
         local e = A.errors
@@ -104,10 +96,9 @@ local function new(config)
         return e
     end
 
-    -- config 里 call = "@名字" 对应的自定义读取
     A.custom = {}
 
-    -- UE4SS 调用约定：返回值直接返回；每个输出参数传一个空表，调用后从表里按参数名取值
+    -- 输出参数各传一个空表，调用后按参数名取值
     function A.call_getter(obj, def)
         local custom = A.custom[def.call]
         if custom then
@@ -133,7 +124,6 @@ local function new(config)
         return nil
     end
 
-    -- 游戏自动整理用的排序信息（BP_OreStorage_C:GetArrangeInfo）。结构体输出参数的字段会直接写进传入的表
     local function arrange_info(obj)
         local key = obj:GetFullName()
         local r = A._info_cache[key]
@@ -149,7 +139,6 @@ local function new(config)
         return r
     end
 
-    -- 主矿物资料（GetMajorMineral 第三个输出）：中文名、颜色、矿物材料资产
     function A.mineral_data(obj)
         local key = obj:GetFullName()
         local r = A._mineral_cache[key]
@@ -170,7 +159,6 @@ local function new(config)
         return r
     end
 
-    -- 12 个矿物大类（StorageMgr.AutoArrangeMineralTypes）。不是每个房间都有这张表，取第一张非空的
     function A.type_names()
         if A._type_names then return A._type_names end
         for _, sm in ipairs(FindAllOf(config.storageClass) or {}) do
@@ -196,7 +184,6 @@ local function new(config)
         return {}
     end
 
-    -- 分类：按主矿物的材料资产查大类表，查不到再用整理信息里的大类序号；未处理的原石为"其他"
     function A.category_of(obj)
         local other = config.otherCategoryName
         local okI, info = pcall(arrange_info, obj)
@@ -217,7 +204,6 @@ local function new(config)
         return c == config.otherCategoryName or c == config.rockCategory
     end
 
-    -- 颜色：优先用游戏自己的颜色名（LinearColorToColorNameText），取不到时按 HSV 分类
     local function to_srgb(x)
         x = math.max(0, math.min(1, x or 0))
         if x <= 0.0031308 then return x * 12.92 end
@@ -251,7 +237,6 @@ local function new(config)
         return name
     end
 
-    -- 按函数名找到它所在类的默认对象（用来调用静态函数），结果缓存
     local static_fn = {}
     local function find_static_function(name)
         local hit = static_fn[name]
@@ -287,7 +272,6 @@ local function new(config)
         return A.normalize(txt)
     end
 
-    -- 活化率：场景里常驻的活化检测器组件的 CalculateActivationRatio，与信息栏显示的数值一致
     local function activation_ratio(obj)
         if not A.is_valid(A._detector) then A._detector = first_instance("ActivationDetectorComponent") end
         local det = A._detector
@@ -297,7 +281,6 @@ local function new(config)
         local eligible, activated = {}, {}
         local r = det:CalculateActivationRatio(data, det.MineralDataTable, eligible, activated)
         if type(r) ~= "number" then r = A.normalize(r) end
-        -- 没有可活化体素的石头算读不到
         if A.normalize(eligible.EligibleCount) == 0 then return nil end
         return r
     end
@@ -314,9 +297,6 @@ local function new(config)
         return d[def.pick]
     end
 
-    -- ===== 隐藏石头 =====
-    -- 体素石头要逐个组件设为不可见并关闭碰撞。石头上有平时就隐藏的辅助部件，
-    -- 所以隐藏前记下每个组件的可见状态，恢复时按记录还原。
     local saved_vis = {}
 
     local function scene_components(actor)
@@ -373,7 +353,6 @@ local function new(config)
         return pcall(function() actor:SetActorHiddenInGame(false) end)
     end
 
-    -- 同时处理附着在石头上的 Actor
     function A.set_hidden(item, hidden)
         local ok = hide_actor(item, hidden)
         pcall(function()
@@ -386,7 +365,6 @@ local function new(config)
         return ok
     end
 
-    -- ===== 界面：在原生"自动整理设置"窗口里插入筛选栏 =====
     local VIS_VISIBLE, VIS_COLLAPSED = 0, 1
 
     local function child(w, i)
@@ -395,7 +373,6 @@ local function new(config)
         return nil
     end
 
-    -- 按名字在控件树里找控件（包括子控件蓝图内部）
     local function find_widget(root, name)
         local found
         local function walk(wd, depth)
@@ -413,7 +390,6 @@ local function new(config)
         return found
     end
 
-    -- 用游戏的方式创建控件，样式与原生一致
     local function create_widget(owner, widgetClass)
         local lib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
         return lib:Create(owner, widgetClass, FindFirstOf("PlayerController"))
@@ -423,7 +399,6 @@ local function new(config)
         return StaticConstructObject(StaticFindObject("/Script/UMG." .. className), outer)
     end
 
-    -- 复制原生控件在父容器里的边距、对齐和占比
     local function copy_slot(src, dst)
         local okS, ss = pcall(function() return src.Slot end)
         local okD, ds = pcall(function() return dst.Slot end)
@@ -471,7 +446,6 @@ local function new(config)
         pcall(function() btn.ScaleBox_TextBelowIcon:SetVisibility(VIS_COLLAPSED) end)
     end
 
-    -- 点击原生按钮时游戏会调用这个函数；挂一次钩子，按按钮全名分发
     local BUTTON_CLICK = "/Game/AGCMC/UIMisc/WBPs/WBP_GCMCButton.WBP_GCMCButton_C:BndEvt__WBP_Button_Button_K2Node_ComponentBoundEvent_0_OnButtonClickedEvent__DelegateSignature"
     local click_handlers = {}
     local click_hooked = false
@@ -490,7 +464,6 @@ local function new(config)
         end)
     end
 
-    -- 当前显示的仓库界面。每次打开都会新建一个，旧的可能还在，所以挑在屏幕上的那个
     function A.storage_widget()
         local best, bestScore = nil, -1
         for _, w in ipairs(FindAllOf("WBP_Storage_C") or {}) do
@@ -515,8 +488,6 @@ local function new(config)
         return true
     end
 
-    -- 仿照原生"排序规则"窗口，在它右边建一个"筛选"窗口。
-    -- buttons: { { key, text }, ... }；点击时调用 onClick(key)
     function A.build_filter_panel(title, buttons, onClick)
         local storageW = A.storage_widget()
         if not A.is_valid(storageW) then return nil, "storage screen not open" end
@@ -524,7 +495,6 @@ local function new(config)
         local nWin = find_widget(tree.RootWidget, config.ui.sortWindowName)
         if not nWin then return nil, "sort-rule window not found" end
         local row = nWin:GetParent()
-        -- 原生结构：Window -> NamedSlot -> Overlay -> VerticalBox -> [标题, SizeBox(分隔线), HorizontalBox(按钮)]
         local nOverlay = child(nWin.NamedSlot, 0)
         local nVBox = nOverlay and child(nOverlay, 0)
         local nTitle = nVBox and child(nVBox, 0)
@@ -535,7 +505,6 @@ local function new(config)
         local nBtn = nBtnBox and child(nBtnBox, 0)
         if not (nTitle and nLine and nBtn) then return nil, "native window layout changed" end
 
-        -- 与左侧窗口之间的间隔
         local idx = row:GetChildIndex(nWin)
         local nSpacer = idx and idx > 0 and child(row, idx - 1) or nil
         if nSpacer then
@@ -594,7 +563,6 @@ local function new(config)
             panel.buttons[key] = btn
         end
 
-        -- 选项列表：按钮下方可滚动、自动换行的区域，默认收起
         local optHost = construct("SizeBox", tree)
         pcall(function() optHost:SetMaxDesiredHeight(config.ui.listMaxHeight) end)
         local scroll = construct("ScrollBox", tree)
@@ -625,7 +593,6 @@ local function new(config)
         return panel
     end
 
-    -- 在按钮下方展开选项列表。items: { { text, selected }, ... }；点第 i 项调用 onPick(i)
     function A.show_options(key, items, onPick)
         local p = A.panel
         if not p then return end
@@ -665,7 +632,6 @@ local function new(config)
         A.panel = nil
     end
 
-    -- 游戏"自动整理"结束后调用 fn
     function A.on_auto_arrange(fn)
         return pcall(RegisterHook,
             "/Game/AGCMC/OreAndGem/OreStorage/BP_OreStorage.BP_OreStorage_C:On_AutoArrange_Event",

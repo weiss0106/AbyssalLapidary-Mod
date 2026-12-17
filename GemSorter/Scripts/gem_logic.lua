@@ -1,9 +1,5 @@
--- gem_logic.lua
--- 纯逻辑：读属性、按条件筛选。不依赖 UE4SS。
-
 local M = {}
 
--- 按字段名列表逐层取值；reader(obj, field) 负责取单个字段
 function M.read_path(obj, path, reader)
     local cur = obj
     for _, field in ipairs(path) do
@@ -15,8 +11,7 @@ function M.read_path(obj, path, reader)
     return cur
 end
 
--- 读出一块石头的全部属性，读不到的为 nil。
--- def 的写法：{ path = { "字段", ... } } 读字段；{ call = "函数名" } 交给 caller(item, def) 调用游戏函数。
+-- def: { path = { 字段, ... } } 或 { call = ... }（交给 caller）
 function M.read_attributes(item, attrConfig, reader, normalize, caller)
     local result = {}
     for key, def in pairs(attrConfig) do
@@ -35,8 +30,7 @@ function M.read_attributes(item, attrConfig, reader, normalize, caller)
     return result
 end
 
--- 单个条件：{ min, max, minExclusive } 数值区间；{ is = { 值, ... } } 等于其中之一；
--- { unknownOnly = true } 只命中读不到值的石头。读不到值的石头不命中其他条件。
+-- 条件：min / max / minExclusive / is / unknownOnly；读不到值时只命中 unknownOnly
 function M.match_condition(value, cond)
     if cond == nil then return true end
     if cond.unknownOnly then return value == nil end
@@ -56,7 +50,6 @@ function M.match_condition(value, cond)
     return true
 end
 
--- 所有条件同时满足才算命中
 function M.match_all(attrs, filters)
     for key, cond in pairs(filters or {}) do
         if not M.match_condition(attrs[key], cond) then return false end
