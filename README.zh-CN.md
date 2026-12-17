@@ -1,4 +1,4 @@
-# GemSorter
+# GemFilter
 
 [English](README.md) | 简体中文
 
@@ -22,7 +22,7 @@
 
 ## 安装
 - 安装器：退出游戏后运行 Releases 里的安装器。没有 UE4SS 时会一并安装。
-- 手动：把 [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases)（experimental 版）解压到 `GCMC\Binaries\Win64\`，再把 `GemSorter` 文件夹复制到 `Win64\ue4ss\Mods\`。
+- 手动：把 [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases)（experimental 版）解压到 `GCMC\Binaries\Win64\`，再把 `GemFilter` 文件夹复制到 `Win64\ue4ss\Mods\`。
 
 ## 结构
 | 文件 | 作用 |

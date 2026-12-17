@@ -383,7 +383,7 @@ local function new(config)
     end
 
     -- 隐藏状态存档，重载后还原
-    local STATE_FILE = "ue4ss/Mods/GemSorter/hidden_state.txt"
+    local STATE_FILE = "ue4ss/Mods/GemFilter/hidden_state.txt"
 
     function A.save_hidden_state()
         local lines = {}
@@ -580,7 +580,7 @@ local function new(config)
         local world = FindFirstOf("PlayerController")
         local ok, tex = pcall(function()
             local path = sys:ConvertToAbsolutePath(sys:GetProjectDirectory():ToString()
-                .. "Binaries/Win64/ue4ss/Mods/GemSorter/icons/" .. file)
+                .. "Binaries/Win64/ue4ss/Mods/GemFilter/icons/" .. file)
             return render:ImportFileAsTexture2D(world, path)
         end)
         if ok and A.is_valid(tex) then icon_cache[file] = tex return tex end

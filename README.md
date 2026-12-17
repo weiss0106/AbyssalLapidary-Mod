@@ -1,4 +1,4 @@
-# GemSorter
+# GemFilter
 
 English | [简体中文](README.zh-CN.md)
 
@@ -23,7 +23,7 @@ Adds a "Filter" window next to "Sort Rules" in the storage auto-arrange settings
 
 ## Install
 - Installer: close the game and run the installer from Releases. It installs UE4SS too if it's missing.
-- Manual: extract [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases) (experimental) into `GCMC\Binaries\Win64\`, then copy the `GemSorter` folder into `Win64\ue4ss\Mods\`.
+- Manual: extract [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases) (experimental) into `GCMC\Binaries\Win64\`, then copy the `GemFilter` folder into `Win64\ue4ss\Mods\`.
 
 ## Structure
 | File | Purpose |

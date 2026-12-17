@@ -1,25 +1,25 @@
-; GemSorter 安装器（NSIS 3, Unicode）
+; GemFilter 安装器（NSIS 3, Unicode）
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 RequestExecutionLevel admin
 
 !define VERSION "1.1"
-!define NAME "地渊珠宝匠 仓库筛选模组 GemSorter"
+!define NAME "地渊珠宝匠 仓库筛选模组 GemFilter"
 !define EXE_REL "GCMC\Binaries\Win64\GCMC-Win64-Shipping.exe"
 !define WIN64_REL "GCMC\Binaries\Win64"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GemSorter_AbyssalLapidary"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GemFilter_AbyssalLapidary"
 !ifndef PAYLOAD
   !define PAYLOAD "payload"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "GemSorter_Setup.exe"
+  !define OUTFILE "GemFilter_Setup.exe"
 !endif
 
 Name "${NAME} v${VERSION}"
 OutFile "${OUTFILE}"
 InstallDir ""
-BrandingText "GemSorter v${VERSION}"
+BrandingText "GemFilter v${VERSION}"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -193,40 +193,45 @@ Section "Install"
   ${EndIf}
 
   ; 本模组：先清掉旧脚本，再写入
-  DetailPrint "安装 GemSorter v${VERSION}…"
-  RMDir /r "$W\ue4ss\Mods\GemSorter\Scripts"
-  RMDir /r "$W\ue4ss\Mods\GemSorter\icons"
-  SetOutPath "$W\ue4ss\Mods\GemSorter"
+  DetailPrint "安装 GemFilter v${VERSION}…"
+  ; 删除旧名称 GemSorter 的安装
+  ${If} ${FileExists} "$W\ue4ss\Mods\GemSorter\*.*"
+    RMDir /r "$W\ue4ss\Mods\GemSorter"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GemSorter_AbyssalLapidary"
+  ${EndIf}
+  RMDir /r "$W\ue4ss\Mods\GemFilter\Scripts"
+  RMDir /r "$W\ue4ss\Mods\GemFilter\icons"
+  SetOutPath "$W\ue4ss\Mods\GemFilter"
   File "${PAYLOAD}\mod\enabled.txt"
-  SetOutPath "$W\ue4ss\Mods\GemSorter\Scripts"
+  SetOutPath "$W\ue4ss\Mods\GemFilter\Scripts"
   File "${PAYLOAD}\mod\Scripts\*.lua"
-  SetOutPath "$W\ue4ss\Mods\GemSorter\icons"
+  SetOutPath "$W\ue4ss\Mods\GemFilter\icons"
   File "${PAYLOAD}\mod\icons\*.png"
 
   ; 记录是否由本安装器部署了 UE4SS（卸载时询问是否一并删除）
   ${If} $R9 == "1"
-    FileOpen $0 "$W\ue4ss\Mods\GemSorter\ue4ss_installed_by_gemsorter.txt" w
+    FileOpen $0 "$W\ue4ss\Mods\GemFilter\ue4ss_installed_by_gemfilter.txt" w
     FileWrite $0 "1"
     FileClose $0
   ${EndIf}
 
-  WriteUninstaller "$W\ue4ss\Mods\GemSorter\uninstall.exe"
+  WriteUninstaller "$W\ue4ss\Mods\GemFilter\uninstall.exe"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "weiss0106"
   WriteRegStr HKLM "${UNINST_KEY}" "GameDir" "$INSTDIR"
-  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$W\ue4ss\Mods\GemSorter\uninstall.exe"'
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$W\ue4ss\Mods\GemFilter\uninstall.exe"'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 SectionEnd
 
 ; ---------- 卸载 ----------
-; 卸载器位于 Win64\ue4ss\Mods\GemSorter\，$INSTDIR 就是这个文件夹
+; 卸载器位于 Win64\ue4ss\Mods\GemFilter\，$INSTDIR 就是这个文件夹
 Section "Uninstall"
   StrCpy $W "$INSTDIR\..\..\.."
   GetFullPathName $W $W
   StrCpy $R9 "0"
-  ${If} ${FileExists} "$INSTDIR\ue4ss_installed_by_gemsorter.txt"
+  ${If} ${FileExists} "$INSTDIR\ue4ss_installed_by_gemfilter.txt"
     StrCpy $R9 "1"
   ${EndIf}
 
@@ -234,7 +239,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\icons"
   Delete "$INSTDIR\hidden_state.txt"
   Delete "$INSTDIR\enabled.txt"
-  Delete "$INSTDIR\ue4ss_installed_by_gemsorter.txt"
+  Delete "$INSTDIR\ue4ss_installed_by_gemfilter.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINST_KEY}"

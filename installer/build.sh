@@ -6,13 +6,13 @@
 #   ue4ss/UE4SS.dll, ue4ss/LICENSE, ue4ss/UE4SS-settings.ini, ue4ss/UE4SS_SDK_Backends/UE4SS.json
 #   ue4ss/Mods/mods.txt, ue4ss/Mods/shared/UEHelpers/UEHelpers.lua
 #   （UE4SS 来自 https://github.com/UE4SS-RE/RE-UE4SS/releases ，不提交进本仓库）
-# 本仓库的 GemSorter/ 会自动复制到 payload/mod/。
+# 本仓库的 GemFilter/ 会自动复制到 payload/mod/。
 set -euo pipefail
 export LC_ALL=C.UTF-8
 here="$(cd "$(dirname "$0")" && pwd)"
 payload="$(cd "$1" && pwd)"; out="$(mkdir -p "$2" && cd "$2" && pwd)"
-ver="$(sed -n 's/.*version *= *"\([^"]*\)".*/\1/p' "$here/../GemSorter/Scripts/config.lua" | head -1)"
-rm -rf "$payload/mod" && mkdir -p "$payload/mod" && cp -r "$here/../GemSorter/." "$payload/mod/"
+ver="$(sed -n 's/.*version *= *"\([^"]*\)".*/\1/p' "$here/../GemFilter/Scripts/config.lua" | head -1)"
+rm -rf "$payload/mod" && mkdir -p "$payload/mod" && cp -r "$here/../GemFilter/." "$payload/mod/"
 stage="$(mktemp -d)"
 makensis -V2 -DPAYLOAD="$payload" -DOUTFILE="$stage/地渊珠宝匠仓库筛选模组_v$ver.exe" "$here/installer.nsi"
 for f in 模组简介 更新说明; do

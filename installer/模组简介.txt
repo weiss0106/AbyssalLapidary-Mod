@@ -1,4 +1,4 @@
-地渊珠宝匠 仓库筛选模组 GemSorter v1.1
+地渊珠宝匠 仓库筛选模组 GemFilter v1.1
 
 矿石仓库 → 齿轮（自动整理设置），「排序规则」右边多一个「筛选」窗口：
 点漏斗按钮弹出列表，左边选筛选项，右边选条件。不符合的石头隐藏。
@@ -18,6 +18,6 @@
 Ctrl+F 清除筛选，Ctrl+F6 重建面板。
 
 安装：退出游戏，运行安装器。没有 UE4SS 会一并安装。
-卸载：控制面板卸载，或运行 ue4ss\Mods\GemSorter\uninstall.exe。
+卸载：控制面板卸载，或运行 ue4ss\Mods\GemFilter\uninstall.exe。
 
 源码：https://github.com/weiss0106/AbyssalLapidary-Mod

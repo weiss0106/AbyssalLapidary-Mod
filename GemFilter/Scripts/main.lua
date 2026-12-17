@@ -4,7 +4,7 @@ local Panel = require("filter_panel")
 local adapter = require("adapter_ue4ss").new(config)
 
 local function log(fmt, ...)
-    print("[GemSorter] " .. string.format(fmt, ...) .. "\n")
+    print("[GemFilter] " .. string.format(fmt, ...) .. "\n")
 end
 
 adapter.log = log

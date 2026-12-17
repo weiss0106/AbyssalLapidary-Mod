@@ -1,4 +1,4 @@
-package.path = "GemSorter/Scripts/?.lua;" .. package.path
+package.path = "GemFilter/Scripts/?.lua;" .. package.path
 local P = require("filter_panel")
 local logic = require("gem_logic")
 

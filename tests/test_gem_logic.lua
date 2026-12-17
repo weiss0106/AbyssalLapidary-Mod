@@ -1,4 +1,4 @@
-package.path = "GemSorter/Scripts/?.lua;" .. package.path
+package.path = "GemFilter/Scripts/?.lua;" .. package.path
 local logic = require("gem_logic")
 
 local passed, failed = 0, 0

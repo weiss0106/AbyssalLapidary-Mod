@@ -1,4 +1,4 @@
-package.path = "GemSorter/Scripts/?.lua;" .. package.path
+package.path = "GemFilter/Scripts/?.lua;" .. package.path
 local Controller = require("controller")
 
 local passed, failed = 0, 0
