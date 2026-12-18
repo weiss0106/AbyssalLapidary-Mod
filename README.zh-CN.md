@@ -37,8 +37,26 @@
 
 只有 `main.lua` 和 `adapter_ue4ss.lua` 依赖 UE4SS。
 
+## TimePause
+
+时间暂停模组。在「设置 → 游戏性」的「操作提示」下面加入「时间暂停」开关。
+
+- 开启后加工、切面、打造饰品等操作不消耗游戏时间
+- 睡觉和怀表照常推进时间
+- 开关状态会保存，重启游戏后保持
+
+安装：把 `TimePause` 文件夹复制到 `Win64\ue4ss\Mods\`（需要已安装 UE4SS）。
+
+| 文件 | 作用 |
+| --- | --- |
+| `main.lua` | 入口 |
+| `adapter_ue4ss.lua` | 适配层：所有 UE4SS 调用 |
+| `time_pause.lua` | 开关状态与保存 |
+| `config.lua` | 配置 |
+
 ## 测试与打包
 ```
+lua5.4 tests/test_time_pause.lua
 lua5.4 tests/test_gem_logic.lua
 lua5.4 tests/test_filter_panel.lua
 lua5.4 tests/test_controller.lua

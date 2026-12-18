@@ -38,8 +38,26 @@ Adds a "Filter" window next to "Sort Rules" in the storage auto-arrange settings
 
 Only `main.lua` and `adapter_ue4ss.lua` depend on UE4SS.
 
+## TimePause
+
+A time pause mod. Adds a "时间暂停" (Time Pause) switch under "操作提示" in Settings → Gameplay.
+
+- When on, processing, faceting, jewelry crafting and similar actions don't consume in-game time
+- Sleeping and the pocket watch still advance time
+- The switch state is saved across restarts
+
+Install: copy the `TimePause` folder into `Win64\ue4ss\Mods\` (UE4SS required).
+
+| File | Purpose |
+| --- | --- |
+| `main.lua` | Entry point |
+| `adapter_ue4ss.lua` | Adapter: all UE4SS calls |
+| `time_pause.lua` | Switch state and saving |
+| `config.lua` | Configuration |
+
 ## Tests and packaging
 ```
+lua5.4 tests/test_time_pause.lua
 lua5.4 tests/test_gem_logic.lua
 lua5.4 tests/test_filter_panel.lua
 lua5.4 tests/test_controller.lua
